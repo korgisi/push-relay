@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit review config for korgisi/push-relay.
+
+language: en-US
+
+reviews:
+  profile: assertive
+  request_changes_workflow: true
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+  suggested_labels: false
+  suggested_reviewers: false
+  review_status: false
+  collapse_walkthrough: true
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+
+  path_filters:
+    - "!**/uv.lock"
+    - "!**/coverage/**"
+    - "!**/htmlcov/**"
+    - "!**/.coverage"
+    - "!**/coverage.xml"
+    - "!**/lcov.info"
+    - "!**/__pycache__/**"
+    - "!**/.venv/**"
+
+  path_instructions:
+    - path: "src/**/*.py"
+      instructions: |
+        Stateless APNs push relay (AGENTS.md, README.md).
+        - Must stay completely stateless: no database, no user data storage, and never log device tokens, server secrets, or notification payload content.
+        - Device registration (`POST /register`) seals `(deviceToken, environment, serverId, expiresAt)` with `RELAY_SECRET_KEY`; `POST /push` must verify `serverId` matches `sha256(Bearer secret)` and enforce rate limits.
+        - Tooling: use `uv`, never bare `pip`/`python` in scripts or docs.
+
+    - path: "tests/**"
+      instructions: |
+        Tests use stdlib `unittest` (`unittest.TestCase` / `IsolatedAsyncioTestCase`), not pytest; files named `test_*.py` under `tests/`. Run with `PYTHONPATH=. uv run python -m unittest discover -s tests -p "test_*.py" -v`.
+
+  pre_merge_checks:
+    custom_checks:
+      - name: Stateless & no payload logging
+        mode: error
+        instructions: |
+          Fail if any change adds persistent storage (database, disk state) or logs device tokens, server secrets, or notification payload contents. Pass otherwise.
+      - name: No ticket references in code
+        mode: error
+        instructions: |
+          Fail if any added or modified line in source, test, config, or workflow files (anything except Markdown docs and `.semgrep/rules/no-ticket-refs.*`) references a tracker ticket key. Explain the reason inline instead. Pass otherwise.
+
+  tools:
+    biome:
+      enabled: false
+    eslint:
+      enabled: false
+    ruff:
+      enabled: true
+    gitleaks:
+      enabled: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "README.md"
