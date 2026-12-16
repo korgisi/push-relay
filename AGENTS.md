@@ -26,4 +26,4 @@ uvx --from semgrep==1.180.0 semgrep --test --metrics=off .semgrep/rules
 - Format/lint Python with Ruff.
 - Never reference tracker ticket keys in code, comments, docstrings, test names, or config files (enforced by `.semgrep/rules/no-ticket-refs.yml`).
 - Keep modules focused and under 600 lines (enforced by `.semgrep/rules/py-max-file-lines.yml`).
-- Docker image (`ghcr.io/korgisi/push-relay`) is published by `.github/workflows/docker-publish.yml` on `main` (`edge`) and `v*` tags (`latest` + semver).
+- Deployed to Fly.io (`fly.toml`) via `.github/workflows/deploy.yml` on merges to `main` using a canary rollout strategy.

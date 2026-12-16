@@ -1,0 +1,65 @@
+name: Deploy to Fly.io
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run tests before deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install
+
+      - name: Install Python dependencies
+        run: uv sync
+
+      - name: Run unit tests
+        run: PYTHONPATH=. uv run python -m unittest discover -s tests -p "test_*.py" -v
+
+  deploy:
+    name: Canary deploy push-relay
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install pinned Fly.io CLI
+        env:
+          FLYCTL_VERSION: "0.5.35"
+          FLYCTL_SHA256: "7827114d49d24f76ddc1c2cfd41cf84e93c2a3e3c74607aea171efd9cd364992"
+        run: |
+          archive="flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/superfly/flyctl/releases/download/v${FLYCTL_VERSION}/${archive}"
+          echo "${FLYCTL_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          install_dir="${RUNNER_TEMP}/flyctl-bin"
+          mkdir -p "${install_dir}"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${install_dir}" flyctl
+          chmod 0755 "${install_dir}/flyctl"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+
+      - name: Deploy with canary strategy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          flyctl deploy \
+            --remote-only \
+            --strategy canary \
+            --build-arg "KORGI_VERSION=${GITHUB_SHA::7}"

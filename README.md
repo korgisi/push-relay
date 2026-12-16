@@ -89,22 +89,51 @@ Run tests:
 PYTHONPATH=. uv run python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-## Deploy with Docker
+## Deployment (Fly.io)
 
-Multi-arch (`linux/amd64`, `linux/arm64`) images are built by `.github/workflows/docker-publish.yml` and published to GitHub Container Registry:
+`push.korgi.si` is hosted by Korgi on [Fly.io](https://fly.io) using [`fly.toml`](fly.toml) and the repository's `Dockerfile`. Merging to `main` triggers `.github/workflows/deploy.yml`, which runs the test suite and rolls out via `flyctl deploy --remote-only --strategy canary` (verifying `/healthz` before shifting traffic).
 
-- `ghcr.io/korgisi/push-relay:latest` (stable releases tagged `v*`)
-- `ghcr.io/korgisi/push-relay:edge` (latest commit on `main`)
-
-Run the relay with your APNs credentials in `.env` (see `.env.example`):
+### Initial Fly.io setup
 
 ```bash
+# 1. Create the Fly app (matches `app` in fly.toml)
+flyctl apps create korgi-push-relay
+
+# 2. Set required secrets (never commit these).
+#    First-time provisioning only: generate a fresh RELAY_SECRET_KEY below.
+#    When migrating an already-serving endpoint, reuse the existing host's
+#    RELAY_SECRET_KEY and also set BLOCKED_SERVER_IDS="<comma-separated-ids>"
+#    if the previous host had active blocks, so stored relay tokens and
+#    server blocks remain enforced across cutover/rollback.
+flyctl secrets set \
+  RELAY_SECRET_KEY="$(openssl rand -hex 32)" \
+  APNS_KEY_ID="YOUR_APNS_KEY_ID" \
+  APNS_TEAM_ID="YOUR_APPLE_TEAM_ID" \
+  APNS_PRIVATE_KEY="$(awk 'NF {sub(/\r/, ""); printf "%s\\n",$0;}' /path/outside/repo/AuthKey_YOUR_KEY_ID.p8)"
+
+# 3. Deploy and attach custom domain TLS certificate
+flyctl deploy --remote-only --strategy canary
+flyctl certs create push.korgi.si
+```
+
+Before pointing DNS for `push.korgi.si` to the A/AAAA records shown by `flyctl ips list` (and after any APNs credential change):
+
+- **Verify push delivery end-to-end**: `/healthz` checks HTTP process liveness only and cannot confirm Apple accepts `APNS_KEY_ID` / `APNS_TEAM_ID`. Send a representative production push (`POST /register` + `POST /push` returning `ok: true`) against `https://korgi-push-relay.fly.dev` before routing live traffic.
+- **If migrating an existing endpoint**: verify on `https://korgi-push-relay.fly.dev` that a pre-cutover `relayToken` is accepted and any `BLOCKED_SERVER_IDS` entry is rejected (`403`) before exposing the app to registration or push traffic.
+- **Configure CD credentials**: create a protected `production` environment in GitHub Actions (restricted to `main`) and add a scoped Fly deploy token (`flyctl tokens create deploy -x 999999h`) as the `FLY_API_TOKEN` **environment secret** in `production` (do not create a repository-scoped secret).
+
+### Running the container manually
+
+If you want to run the relay yourself for a custom fork of the iOS app, build the image locally from `Dockerfile`:
+
+```bash
+docker build -t korgi-push-relay .
 docker run -d \
   --name korgi-push-relay \
   --restart unless-stopped \
   -p 8080:8080 \
   --env-file .env \
-  ghcr.io/korgisi/push-relay:latest
+  korgi-push-relay
 ```
 
 Place a TLS reverse proxy in front of port `8080` so self-hosted servers and mobile devices connect over HTTPS.
