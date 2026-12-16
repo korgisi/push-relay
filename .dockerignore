@@ -13,6 +13,12 @@ htmlcov
 .env
 .env.*
 !.env.example
+*.p8
+**/*.p8
+*.pem
+**/*.pem
+*.key
+**/*.key
 .git
 .gitignore
 .github
