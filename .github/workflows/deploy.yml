@@ -34,13 +34,26 @@ jobs:
   deploy:
     name: Canary deploy push-relay
     needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up Fly.io CLI
-        uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Install pinned Fly.io CLI
+        env:
+          FLYCTL_VERSION: "0.5.35"
+          FLYCTL_SHA256: "7827114d49d24f76ddc1c2cfd41cf84e93c2a3e3c74607aea171efd9cd364992"
+        run: |
+          archive="flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/superfly/flyctl/releases/download/v${FLYCTL_VERSION}/${archive}"
+          echo "${FLYCTL_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          install_dir="${RUNNER_TEMP}/flyctl-bin"
+          mkdir -p "${install_dir}"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${install_dir}" flyctl
+          chmod 0755 "${install_dir}/flyctl"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
 
       - name: Deploy with canary strategy
         env:

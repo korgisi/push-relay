@@ -99,19 +99,28 @@ PYTHONPATH=. uv run python -m unittest discover -s tests -p "test_*.py" -v
 # 1. Create the Fly app (matches `app` in fly.toml)
 flyctl apps create korgi-push-relay
 
-# 2. Set required secrets (never commit these)
+# 2. Set required secrets (never commit these).
+#    First-time provisioning only: generate a fresh RELAY_SECRET_KEY below.
+#    When migrating an already-serving endpoint, reuse the existing host's
+#    RELAY_SECRET_KEY and also set BLOCKED_SERVER_IDS="<comma-separated-ids>"
+#    if the previous host had active blocks, so stored relay tokens and
+#    server blocks remain enforced across cutover/rollback.
 flyctl secrets set \
   RELAY_SECRET_KEY="$(openssl rand -hex 32)" \
   APNS_KEY_ID="YOUR_APNS_KEY_ID" \
   APNS_TEAM_ID="YOUR_APPLE_TEAM_ID" \
-  APNS_PRIVATE_KEY="$(awk 'NF {sub(/\r/, ""); printf "%s\\n",$0;}' AuthKey_YOUR_KEY_ID.p8)"
+  APNS_PRIVATE_KEY="$(awk 'NF {sub(/\r/, ""); printf "%s\\n",$0;}' /path/outside/repo/AuthKey_YOUR_KEY_ID.p8)"
 
 # 3. Deploy and attach custom domain TLS certificate
 flyctl deploy --remote-only --strategy canary
 flyctl certs create push.korgi.si
 ```
 
-Point DNS for `push.korgi.si` to the A/AAAA records shown by `flyctl ips list`, then add a scoped Fly deploy token (`flyctl tokens create deploy -x 999999h`) as the `FLY_API_TOKEN` repository secret in GitHub Actions.
+Before pointing DNS for `push.korgi.si` to the A/AAAA records shown by `flyctl ips list` (and after any APNs credential change):
+
+- **Verify push delivery end-to-end**: `/healthz` checks HTTP process liveness only and cannot confirm Apple accepts `APNS_KEY_ID` / `APNS_TEAM_ID`. Send a representative production push (`POST /register` + `POST /push` returning `ok: true`) against `https://korgi-push-relay.fly.dev` before routing live traffic.
+- **If migrating an existing endpoint**: verify on `https://korgi-push-relay.fly.dev` that a pre-cutover `relayToken` is accepted and any `BLOCKED_SERVER_IDS` entry is rejected (`403`) before exposing the app to registration or push traffic.
+- **Configure CD credentials**: create a protected `production` environment in GitHub Actions (restricted to `main`) and add a scoped Fly deploy token (`flyctl tokens create deploy -x 999999h`) as the `FLY_API_TOKEN` **environment secret** in `production` (do not create a repository-scoped secret).
 
 ### Running the container manually
 
