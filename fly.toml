@@ -1,0 +1,35 @@
+# Fly.io configuration for the stateless Korgi APNs push relay (push.korgi.si).
+# Deploy: flyctl deploy --remote-only --strategy canary
+# Secrets (set via `flyctl secrets set`):
+#   RELAY_SECRET_KEY, APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY
+
+app = "korgi-push-relay"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "8080"
+  APNS_TOPIC = "si.korgi.app"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  memory = "256mb"
+  cpu_kind = "shared"
+  cpus = 1
